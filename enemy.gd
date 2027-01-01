@@ -15,6 +15,8 @@ var model: Node3D
 var flash: MeshInstance3D
 var agent_dir := Vector3.ZERO
 var dead := false
+var legs: Array[Node3D] = []
+var step := 0.0
 
 func _ready() -> void:
 	collision_layer = 4
@@ -22,13 +24,29 @@ func _ready() -> void:
 	Util.collider(self, Vector3(0.7, 1.85, 0.5), Vector3(0, 0.925, 0))
 	model = Node3D.new()
 	add_child(model)
-	var uniform := Color(0.45, 0.16, 0.13)
-	Util.box(model, Vector3(0.22, 0.75, 0.25), Vector3(-0.15, 0.38, 0), Color(0.18, 0.17, 0.15))
-	Util.box(model, Vector3(0.22, 0.75, 0.25), Vector3(0.15, 0.38, 0), Color(0.18, 0.17, 0.15))
-	Util.box(model, Vector3(0.62, 0.7, 0.35), Vector3(0, 1.1, 0), uniform)
-	Util.box(model, Vector3(0.34, 0.34, 0.34), Vector3(0, 1.64, 0), Color(0.62, 0.45, 0.33))
-	Util.box(model, Vector3(0.4, 0.14, 0.4), Vector3(0, 1.85, 0), Color(0.2, 0.24, 0.18))
-	Util.box(model, Vector3(0.1, 0.12, 0.7), Vector3(0.22, 1.18, -0.38), Color(0.08, 0.08, 0.09))
+	var uniform := Color(0.34, 0.33, 0.22).darkened(randf() * 0.2)
+	var dark := Color(0.13, 0.13, 0.11)
+	var skin := Color(0.68, 0.48, 0.36).darkened(randf() * 0.4)
+	for x in [-0.14, 0.14]:
+		var leg := Node3D.new()
+		leg.position = Vector3(x, 0.85, 0)
+		model.add_child(leg)
+		legs.append(leg)
+		Util.capsule(leg, 0.11, 0.8, Vector3(0, -0.36, 0), uniform.darkened(0.2))
+		Util.box(leg, Vector3(0.19, 0.16, 0.3), Vector3(0, -0.77, -0.04), dark)
+	Util.capsule(model, 0.25, 0.75, Vector3(0, 1.15, 0), uniform)
+	Util.box(model, Vector3(0.46, 0.4, 0.42), Vector3(0, 1.18, 0), Color(0.2, 0.22, 0.14))
+	for x in [-0.13, 0.0, 0.13]:
+		Util.box(model, Vector3(0.1, 0.15, 0.08), Vector3(x, 1.06, -0.24), dark)
+	Util.box(model, Vector3(0.34, 0.4, 0.16), Vector3(0, 1.2, 0.28), dark)
+	Util.capsule(model, 0.085, 0.5, Vector3(0.3, 1.24, -0.1), uniform, Vector3(55, 0, 0))
+	Util.capsule(model, 0.085, 0.65, Vector3(-0.18, 1.2, -0.27), uniform, Vector3(75, -50, 0))
+	Util.capsule(model, 0.14, 0.34, Vector3(0, 1.65, 0), skin)
+	Util.capsule(model, 0.185, 0.38, Vector3(0, 1.76, 0.02), uniform.darkened(0.3), Vector3(0, 0, 90))
+	Util.box(model, Vector3(0.27, 0.06, 0.03), Vector3(0, 1.68, -0.14), dark)
+	Util.box(model, Vector3(0.08, 0.13, 0.5), Vector3(0.22, 1.18, -0.36), dark)
+	Util.cyl(model, 0.022, 0.3, Vector3(0.22, 1.2, -0.72), dark, Vector3(90, 0, 0))
+	Util.box(model, Vector3(0.06, 0.2, 0.09), Vector3(0.22, 1.04, -0.38), dark)
 	flash = Util.box(model, Vector3(0.16, 0.16, 0.16), Vector3(0.22, 1.18, -0.8), Color(1.0, 0.7, 0.2), true)
 	flash.visible = false
 	strafe = 1.0 if randf() < 0.5 else -1.0
@@ -68,6 +86,9 @@ func _physics_process(delta: float) -> void:
 	velocity.z = dir.z * speed
 	velocity.y = velocity.y - GRAVITY * delta if not is_on_floor() else 0.0
 	move_and_slide()
+	step += delta * speed * 3.0
+	for i in legs.size():
+		legs[i].rotation.x = sin(step + i * PI) * 0.5
 
 	flash.visible = false
 	if visible_player and dist < 28.0:

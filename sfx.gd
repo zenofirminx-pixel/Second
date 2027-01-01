@@ -12,6 +12,7 @@ func _ready() -> void:
 	sounds["hit"] = _make(0.06, 0.0, 900.0, 40.0)
 	sounds["hurt"] = _make(0.22, 0.25, 90.0, 12.0)
 	sounds["reload"] = _make(0.09, 0.6, 300.0, 35.0)
+	sounds["boom"] = _make(0.8, 0.8, 45.0, 5.0)
 	for i in 8:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
