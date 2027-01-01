@@ -28,6 +28,13 @@ var reload_left := 0.0
 var since_hit := 10.0
 var pitch := 0.0
 var alive := true
+var model: Node3D
+var skel: Skeleton3D
+var bones := {}
+var base := {}
+var eye := 1.6
+var step := 0.0
+var recoil := 0.0
 
 func _ready() -> void:
 	collision_layer = 2
@@ -41,13 +48,12 @@ func _ready() -> void:
 	cs.position.y = 0.9
 	add_child(cs)
 	camera = Camera3D.new()
-	camera.position.y = 1.6
 	camera.fov = 75
 	camera.near = 0.05
 	add_child(camera)
+	_build_model()
 	gun = Node3D.new()
-	gun.position = Vector3(0.28, -0.3, -0.68)
-	camera.add_child(gun)
+	add_child(gun)
 	_build_gun()
 	flash = Util.box(gun, Vector3(0.1, 0.1, 0.1), Vector3(0, 0.02, -0.72), Color(1.0, 0.85, 0.3), true)
 	flash.visible = false
@@ -69,10 +75,58 @@ func _build_gun() -> void:
 		Util.box(gun, Vector3(0.05, 0.045, 0.06), Vector3(0, 0.075, 0.08), metal)
 	else:
 		Util.cyl(gun, 0.035, 0.26, Vector3(0, 0.11, -0.02), metal, Vector3(90, 0, 0))
-	# Mains et avant-bras.
-	for p in [Vector3(-0.03, -0.08, -0.24), Vector3(0.03, -0.12, 0.12)]:
-		Util.capsule(gun, 0.042, 0.13, p, Color(0.1, 0.1, 0.09), Vector3(0, 0, 90))
-		Util.capsule(gun, 0.05, 0.36, p + Vector3(signf(p.x) * 0.1, -0.12, 0.17), Color(0.27, 0.3, 0.2), Vector3(50, signf(p.x) * 25, 0))
+
+func _build_model() -> void:
+	model = load("res://joueur.glb").instantiate()
+	model.rotation.y = PI
+	add_child(model)
+	var ap: AnimationPlayer = model.find_children("*", "AnimationPlayer", true, false)[0]
+	for a in ap.get_animation_list():
+		if "mixamo" in a:
+			ap.play(a)
+			ap.seek(0.0, true)
+			ap.stop(true)
+	skel = model.find_children("*", "Skeleton3D", true, false)[0]
+	for i in skel.get_bone_count():
+		for n in ["LeftUpLeg", "RightUpLeg", "LeftLeg", "RightLeg", "RightHand"]:
+			if skel.get_bone_name(i).ends_with(n):
+				bones[n] = i
+				base[n] = skel.get_bone_pose_rotation(i)
+
+func _bend(bone: String, angle: float) -> void:
+	skel.set_bone_pose_rotation(bones[bone], base[bone] * Quaternion(Vector3.RIGHT, angle))
+
+# Jambes animées par le code (le fichier ne contient pas de marche), caméra et fusil.
+func _pose(delta: float) -> void:
+	var pace := Vector2(velocity.x, velocity.z).length()
+	step += delta * pace * 1.9
+	var amp := minf(pace / 5.5, 1.3) * 0.55
+	var bent := 0.7 if crouching or not is_on_floor() else 0.0
+	var side := 0
+	for n in ["Left", "Right"]:
+		var swing := sin(step + side * PI) * amp
+		_bend(n + "UpLeg", swing - bent)
+		_bend(n + "Leg", maxf(0.0, cos(step + side * PI)) * amp * 1.4 + bent * 1.6)
+		side += 1
+	model.position.y = lerpf(model.position.y, -0.3 if crouching else 0.0, 10.0 * delta)
+	var scope := aiming and weapon == 1
+	eye = lerpf(eye, 1.15 if crouching else 1.6, 10.0 * delta)
+	var pivot := global_position + Vector3(0, eye, 0)
+	var view := global_transform.basis * Basis(Vector3.RIGHT, pitch)
+	var want := pivot
+	if not scope:
+		want += view * (Vector3(0.55, 0.2, 1.4) if aiming else Vector3(0.65, 0.3, 2.4))
+		var q := PhysicsRayQueryParameters3D.create(pivot, want, 1)
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if hit:
+			want = hit.position.lerp(pivot, 0.1)
+	camera.global_position = want
+	model.visible = not scope
+	gun.visible = not scope
+	recoil = lerpf(recoil, 0.0, 12.0 * delta)
+	var aim := view * Basis(Vector3.RIGHT, -0.6 if reload_left > 0.0 else 0.0)
+	var hand: Vector3 = (skel.global_transform * skel.get_bone_global_pose(bones["RightHand"])).origin
+	gun.global_transform = Transform3D(aim, hand - aim * Vector3(0, -0.11, 0.1 - recoil))
 
 func resupply() -> void:
 	reserve = mini(reserve + (60 if weapon == 0 else 10), 180 if weapon == 0 else 30)
@@ -101,7 +155,7 @@ func grenade() -> void:
 	if alive and grenade_count > 0:
 		grenade_count -= 1
 		var f := -camera.global_transform.basis.z
-		game.throw_grenade(camera.global_position + f * 0.4, f * 13.0 + Vector3(0, 3.5, 0))
+		game.throw_grenade(global_position + Vector3(0, eye, 0) + f * 0.6, f * 13.0 + Vector3(0, 3.5, 0))
 
 func look(delta_px: Vector2) -> void:
 	if not alive:
@@ -132,14 +186,11 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= GRAVITY * delta
 	elif velocity.y < 0.0:
 		velocity.y = 0.0
-	camera.position.y = lerpf(camera.position.y, 1.05 if crouching else 1.6, 10.0 * delta)
 	cs_shape.height = 1.2 if crouching else 1.8
 	get_child(0).position.y = cs_shape.height / 2.0
 	camera.fov = lerpf(camera.fov, WEAPONS[weapon].fov if aiming else 75.0, 12.0 * delta)
-	gun.position.x = lerpf(gun.position.x, 0.0 if aiming else 0.24, 12.0 * delta)
-	gun.position.y = lerpf(gun.position.y, -0.13 if aiming else -0.25, 12.0 * delta)
-	gun.visible = not (aiming and weapon == 1)
 	move_and_slide()
+	_pose(delta)
 
 	cooldown -= delta
 	since_hit += delta
@@ -155,8 +206,6 @@ func _physics_process(delta: float) -> void:
 			changed.emit()
 	elif game.hud.firing() and cooldown <= 0.0:
 		_shoot()
-	gun.position.z = lerpf(gun.position.z, -0.68, 12.0 * delta)
-	gun.rotation.x = lerpf(gun.rotation.x, -0.6 if reload_left > 0.0 else 0.0, 10.0 * delta)
 	if cooldown < WEAPONS[weapon].delay - 0.04:
 		flash.visible = false
 
@@ -167,10 +216,11 @@ func _shoot() -> void:
 	ammo -= 1
 	cooldown = WEAPONS[weapon].delay
 	flash.visible = true
-	gun.position.z = -0.62
+	recoil = 0.07
 	game.sfx.play("shot", -6.0)
-	var from := camera.global_position
 	var forward := -camera.global_transform.basis.z
+	# Le tir part à hauteur du joueur, pour ne rien toucher entre lui et la caméra.
+	var from := camera.global_position + forward * camera.global_position.distance_to(global_position + Vector3(0, eye, 0))
 	var spread: Vector3 = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * WEAPONS[weapon].spread * (0.2 if aiming else 1.0)
 	var to: Vector3 = from + (forward + spread).normalized() * 100.0
 	var query := PhysicsRayQueryParameters3D.create(from, to, 1 | 4)
@@ -198,4 +248,6 @@ func damage(amount: float) -> void:
 	changed.emit()
 	if health <= 0.0:
 		alive = false
+		model.rotation.x = PI / 2
+		gun.visible = false
 		died.emit()
