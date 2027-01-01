@@ -1,10 +1,10 @@
-name: APK
+name: APK de test
 on:
   push:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -32,12 +32,12 @@ jobs:
           test -n "$KEYSTORE_BASE64" || { echo "Secret KEYSTORE_BASE64 manquant"; exit 1; }
           echo "$KEYSTORE_BASE64" | base64 -d > debug.keystore
           N=$((GITHUB_RUN_NUMBER + 2))
-          sed -i "s|^version/code=.*|version/code=$N|; s|^version/name=.*|version/name=\"0.2.$GITHUB_RUN_NUMBER\"|" export_presets.cfg
+          sed -i "s|^version/code=.*|version/code=$N|" export_presets.cfg
           G="$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
           "$G" --headless --path . --import
           "$G" --headless --path . --export-release Android "$PWD/SecondWars.apk"
           test -f SecondWars.apk
-      - name: Publier
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "v0.2.$GITHUB_RUN_NUMBER" SecondWars.apk --title "Second Wars 0.2.$GITHUB_RUN_NUMBER" --target "$GITHUB_SHA" --generate-notes
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SecondWars-test
+          path: SecondWars.apk
