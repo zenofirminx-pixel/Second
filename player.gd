@@ -35,10 +35,13 @@ var base := {}
 var eye := 1.6
 var step := 0.0
 var recoil := 0.0
+var bent := 0.0
+const FOOT_HEIGHT := 0.13
+var in_cover := false
 
 func _ready() -> void:
 	collision_layer = 2
-	collision_mask = 1 | 4
+	collision_mask = 1 | 4 | 8
 	var cs := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.4
@@ -88,7 +91,7 @@ func _build_model() -> void:
 			ap.stop(true)
 	skel = model.find_children("*", "Skeleton3D", true, false)[0]
 	for i in skel.get_bone_count():
-		for n in ["LeftUpLeg", "RightUpLeg", "LeftLeg", "RightLeg", "RightHand"]:
+		for n in ["LeftUpLeg", "RightUpLeg", "LeftLeg", "RightLeg", "LeftFoot", "RightFoot", "RightHand"]:
 			if skel.get_bone_name(i).ends_with(n):
 				bones[n] = i
 				base[n] = skel.get_bone_pose_rotation(i)
@@ -101,14 +104,28 @@ func _pose(delta: float) -> void:
 	var pace := Vector2(velocity.x, velocity.z).length()
 	step += delta * pace * 1.9
 	var amp := minf(pace / 5.5, 1.3) * 0.55
-	var bent := 0.7 if crouching or not is_on_floor() else 0.0
+	var target := 1.0 if crouching or not is_on_floor() else 0.0
+	bent = move_toward(bent, target, 6.0 * delta)
 	var side := 0
 	for n in ["Left", "Right"]:
 		var swing := sin(step + side * PI) * amp
-		_bend(n + "UpLeg", swing - bent)
-		_bend(n + "Leg", maxf(0.0, cos(step + side * PI)) * amp * 1.4 + bent * 1.6)
+		# Cuisse vers l'avant (+), genou replié vers l'arrière (-).
+		var thigh := swing + bent * 0.95
+		var knee := -maxf(0.0, cos(step + side * PI)) * amp * 1.4 - bent * 1.75
+		_bend(n + "UpLeg", thigh)
+		_bend(n + "Leg", knee)
+		# Le pied compense pour rester à plat.
+		_bend(n + "Foot", -(thigh + knee))
 		side += 1
-	model.position.y = lerpf(model.position.y, -0.3 if crouching else 0.0, 10.0 * delta)
+	# Le corps descend jusqu'à ce que le pied le plus bas touche le sol.
+	var drop := 0.0
+	if is_on_floor():
+		var low := INF
+		for n in ["LeftFoot", "RightFoot"]:
+			var foot: Vector3 = skel.global_transform * skel.get_bone_global_pose(bones[n]).origin
+			low = minf(low, foot.y - model.global_position.y)
+		drop = FOOT_HEIGHT - low
+	model.position.y = drop
 	var scope := aiming and weapon == 1
 	eye = lerpf(eye, 1.15 if crouching else 1.6, 10.0 * delta)
 	var pivot := global_position + Vector3(0, eye, 0)
@@ -171,9 +188,19 @@ func reload() -> void:
 		changed.emit()
 
 func _physics_process(delta: float) -> void:
-	if not alive:
+	if not alive or game.driving:
+		return
+	if game.talking:
+		_pose(delta)
 		return
 	var move: Vector2 = game.hud.move_vector()
+	if in_cover:
+		if move.length() > 0.4:
+			in_cover = false
+			crouching = false
+		else:
+			# On se relève seulement pour viser ou tirer.
+			crouching = not (aiming or game.hud.firing())
 	var dir := transform.basis * Vector3(move.x, 0, move.y)
 	var speed := SPEED
 	if crouching:
@@ -238,9 +265,33 @@ func _shoot() -> void:
 		reload()
 	changed.emit()
 
+# Obstacle le plus proche à hauteur de genou.
+func find_cover() -> Dictionary:
+	var from := global_position + Vector3(0, 0.5, 0)
+	var best := {}
+	for i in 16:
+		var query := PhysicsRayQueryParameters3D.create(from, from + Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 16.0) * 2.5, 1)
+		var hit := get_world_3d().direct_space_state.intersect_ray(query)
+		if hit and (best.is_empty() or from.distance_to(hit.position) < from.distance_to(best.position)):
+			best = hit
+	return best
+
+func toggle_cover() -> void:
+	var hit := find_cover()
+	if in_cover or hit.is_empty():
+		in_cover = false
+		crouching = false
+		return
+	var spot: Vector3 = hit.position + hit.normal * 0.55
+	global_position = Vector3(spot.x, global_position.y, spot.z)
+	in_cover = true
+	crouching = true
+
 func damage(amount: float) -> void:
 	if not alive:
 		return
+	if game.driving:
+		amount *= 0.12 # blindage
 	health = maxf(0.0, health - amount * (0.6 if crouching else 1.0))
 	since_hit = 0.0
 	game.sfx.play("hurt")
@@ -248,6 +299,8 @@ func damage(amount: float) -> void:
 	changed.emit()
 	if health <= 0.0:
 		alive = false
+		if game.driving:
+			game.toggle_tank()
 		model.rotation.x = PI / 2
 		gun.visible = false
 		died.emit()

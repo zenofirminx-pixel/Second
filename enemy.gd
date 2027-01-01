@@ -21,7 +21,7 @@ var anim: AnimationPlayer
 
 func _ready() -> void:
 	collision_layer = 4
-	collision_mask = 1 | 2 | 4
+	collision_mask = 1 | 2 | 4 | 8
 	Util.collider(self, Vector3(0.7, 1.85, 0.5), Vector3(0, 0.925, 0))
 	model = Node3D.new()
 	model.rotation.y = PI # Les modèles Mixamo regardent vers +Z.
@@ -46,11 +46,11 @@ func _ready() -> void:
 
 func _sees_player() -> bool:
 	var query := PhysicsRayQueryParameters3D.create(
-		global_position + Vector3(0, 1.5, 0), game.player.global_position + Vector3(0, 1.3, 0), 1)
+		global_position + Vector3(0, 1.5, 0), game.player.global_position + Vector3(0, 0.6 if game.player.in_cover and game.player.crouching else 1.3, 0), 1)
 	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
 func _physics_process(delta: float) -> void:
-	if dead or not game.player.alive:
+	if dead or not game.player.alive or game.talking:
 		return
 	var to: Vector3 = game.player.global_position - global_position
 	to.y = 0

@@ -37,7 +37,7 @@ func buttons() -> Dictionary:
 	var w := size.x
 	var h := size.y
 	var n: int = game.player.grenade_count
-	return {
+	var list := {
 		"aim": [Vector2(w - 65, h - 315), 48.0, "VISER"],
 		"jump": [Vector2(w - 65, h - 80), 48.0, "SAUT"],
 		"crouch": [Vector2(w - 190, h - 55), 40.0, "BAS"],
@@ -45,10 +45,17 @@ func buttons() -> Dictionary:
 		"grenade": [Vector2(w - 312, h - 225), 45.0, "× %d" % n],
 		"weapon": [Vector2(w - 200, h - 282), 34.0, ""],
 		"pause": [Vector2(w - 40, 40), 28.0, "II"]}
+	if game.can_enter_tank() or game.driving:
+		list["tank"] = [Vector2(w - 430, h - 215), 48.0, "SORTIR" if game.driving else "TANK"]
+	if not game.driving and (game.player.in_cover or not game.player.find_cover().is_empty()):
+		list["cover"] = [Vector2(w - 430, h - 95), 48.0, "COUVERT"]
+	return list
 
 func press(id: String) -> void:
 	var p = game.player
 	match id:
+		"tank": game.toggle_tank()
+		"cover": p.toggle_cover()
 		"aim": p.aiming = not p.aiming
 		"jump": p.jump()
 		"crouch": p.crouching = not p.crouching
@@ -96,6 +103,8 @@ func _notification(what: int) -> void:
 		release_all()
 
 func _input(event: InputEvent) -> void:
+	if state == "talk":
+		return
 	if state == "pause":
 		if (event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey) and event.pressed:
 			state = "play"
@@ -140,7 +149,7 @@ func _input(event: InputEvent) -> void:
 			# On peut viser tout en gardant le doigt sur le bouton de tir.
 			game.player.look(event.relative)
 	elif event is InputEventKey and event.pressed and not event.echo:
-		var keys := {KEY_SPACE: "jump", KEY_C: "crouch", KEY_SHIFT: "sprint", KEY_R: "reload", KEY_G: "grenade", KEY_Q: "weapon", KEY_F: "aim", KEY_ESCAPE: "pause"}
+		var keys := {KEY_SPACE: "jump", KEY_C: "crouch", KEY_SHIFT: "sprint", KEY_R: "reload", KEY_G: "grenade", KEY_Q: "weapon", KEY_F: "aim", KEY_ESCAPE: "pause", KEY_E: "tank", KEY_V: "cover"}
 		if keys.has(event.physical_keycode):
 			press(keys[event.physical_keycode])
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -237,6 +246,8 @@ func _minimap() -> void:
 
 func _draw() -> void:
 	var c := size / 2
+	if state == "talk":
+		return
 	if state != "play" and state != "pause":
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.04, 0.72))
 		_panel(Rect2(c.x - 440, c.y - 240, 880, 480))
@@ -295,7 +306,7 @@ func _draw() -> void:
 		draw_circle(f + Vector2(x, -20), 8, Color.WHITE)
 		draw_rect(Rect2(f + Vector2(x - 8, -20), Vector2(16, 30)), Color.WHITE)
 	draw_string(ThemeDB.fallback_font, f + Vector2(-82, 45), "TIR", HORIZONTAL_ALIGNMENT_CENTER, 164, 24)
-	var active := {"aim": player.aiming, "crouch": player.crouching}
+	var active := {"aim": player.aiming, "crouch": player.crouching, "cover": player.in_cover, "tank": game.driving}
 	for id in buttons():
 		_button(id, buttons()[id], active.get(id, false))
 	if message_time > 0.0:
