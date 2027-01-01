@@ -22,24 +22,29 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-func fire_center() -> Vector2:
-	return Vector2(size.x - 185, size.y - 185)
+var big_map := false
 
-func reload_center() -> Vector2:
-	return Vector2(size.x - 345, size.y - 85)
+func fire2_center() -> Vector2:
+	return Vector2(75, size.y * 0.46)
+
+func map_circle() -> Array:
+	return [Vector2(220, 220), 200.0] if big_map else [Vector2(110, 110), 90.0]
+
+func fire_center() -> Vector2:
+	return Vector2(size.x - 160, size.y - 175)
 
 func buttons() -> Dictionary:
 	var w := size.x
 	var h := size.y
+	var n: int = game.player.grenade_count
 	return {
-		"aim": [Vector2(w - 90, h - 340), 55.0, "VISER"],
-		"jump": [Vector2(w - 70, h - 75), 55.0, "SAUT"],
-		"crouch": [Vector2(w - 200, h - 55), 46.0, "BAS"],
-		"reload": [reload_center(), 55.0, "RECH."],
-		"grenade": [Vector2(w - 360, h - 220), 55.0, "GREN."],
-		"weapon": [Vector2(w - 235, h - 330), 52.0, "ARME"],
-		"sprint": [Vector2(455, h - 250), 46.0, "COURSE"],
-		"pause": [Vector2(w - 45, 45), 30.0, "II"]}
+		"aim": [Vector2(w - 65, h - 315), 48.0, "VISER"],
+		"jump": [Vector2(w - 65, h - 80), 48.0, "SAUT"],
+		"crouch": [Vector2(w - 190, h - 55), 40.0, "BAS"],
+		"reload": [Vector2(w - 305, h - 110), 45.0, "RECH."],
+		"grenade": [Vector2(w - 312, h - 225), 45.0, "× %d" % n],
+		"weapon": [Vector2(w - 200, h - 282), 34.0, ""],
+		"pause": [Vector2(w - 40, 40), 28.0, "II"]}
 
 func press(id: String) -> void:
 	var p = game.player
@@ -110,7 +115,10 @@ func _input(event: InputEvent) -> void:
 				if p.distance_to(b[0]) < b[1] + 8:
 					press(id)
 					return
-			if p.distance_to(fire_center()) < 110 and fire_id == -1:
+			var mc := map_circle()
+			if p.distance_to(mc[0]) < mc[1]:
+				big_map = not big_map
+			elif (p.distance_to(fire_center()) < 100 or p.distance_to(fire2_center()) < 60) and fire_id == -1:
 				fire_id = event.index
 			elif p.x < size.x * 0.4 and move_id == -1:
 				move_id = event.index
@@ -119,12 +127,15 @@ func _input(event: InputEvent) -> void:
 			elif look_id == -1:
 				look_id = event.index
 		else:
-			if event.index == move_id: move_id = -1
+			if event.index == move_id:
+				move_id = -1
+				game.player.sprinting = false
 			if event.index == look_id: look_id = -1
 			if event.index == fire_id: fire_id = -1
 	elif event is InputEventScreenDrag:
 		if event.index == move_id:
 			move_pos = event.position
+			game.player.sprinting = move_origin.y - move_pos.y > RADIUS * 1.35
 		elif event.index == look_id or event.index == fire_id:
 			# On peut viser tout en gardant le doigt sur le bouton de tir.
 			game.player.look(event.relative)
@@ -199,25 +210,30 @@ func _button(id: String, b: Array, on: bool) -> void:
 	draw_string(ThemeDB.fallback_font, p + Vector2(-r, r - 14), b[2], HORIZONTAL_ALIGNMENT_CENTER, r * 2, 15, w)
 
 func _minimap() -> void:
-	var r := Rect2(20, size.y - 240, 220, 220)
-	_panel(r.grow(6))
-	var k: float = r.size.x / (game.HALF * 2.0)
-	var o := r.get_center()
-	for g in range(1, 4):
-		var d: float = r.size.x * g / 4.0
-		draw_line(r.position + Vector2(d, 0), r.position + Vector2(d, 220), Color(1, 1, 1, 0.07), 1)
-		draw_line(r.position + Vector2(0, d), r.position + Vector2(220, d), Color(1, 1, 1, 0.07), 1)
+	var mc := map_circle()
+	var o: Vector2 = mc[0]
+	var r: float = mc[1]
+	var k := r / 24.0
+	var p: Node3D = game.player
+	var me := Vector2(p.position.x, p.position.z)
+	draw_circle(o, r, Color(0.04, 0.09, 0.1, 0.8))
+	var ring := PackedVector2Array()
+	for i in 40:
+		ring.append(o + Vector2.from_angle(TAU * i / 40.0) * (r - 3))
 	for rect in game.obstacles:
-		var m := Rect2(o + rect.position * k, rect.size * k).intersection(r)
-		draw_rect(m, Color(0.62, 0.64, 0.6, 0.85))
+		var q := PackedVector2Array()
+		for v in [rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)]:
+			q.append(o + (v - me) * k)
+		for poly in Geometry2D.intersect_polygons(q, ring):
+			draw_colored_polygon(poly, Color(0.66, 0.69, 0.65, 0.9))
 	for a in game.actors.get_children():
 		if a != game.player and a.has_method("damage") and not a.dead:
-			draw_circle(o + Vector2(a.position.x, a.position.z) * k, 5, Color(1, 0.23, 0.18))
-	var p: Node3D = game.player
-	var at := o + Vector2(p.position.x, p.position.z) * k
-	var t := Transform2D(-p.rotation.y, at)
+			draw_circle(o + ((Vector2(a.position.x, a.position.z) - me) * k).limit_length(r - 7), 5, Color(1, 0.23, 0.18))
+	var t := Transform2D(-p.rotation.y, o)
 	draw_colored_polygon([t * Vector2(0, -11), t * Vector2(7, 8), t * Vector2(0, 4), t * Vector2(-7, 8)], Color(0.3, 0.85, 1.0))
-	_label("N", Vector2(o.x - 6, r.position.y + 18), 16, GOLD)
+	draw_arc(o, r, 0, TAU, 64, Color(0.3, 0.85, 1.0), 3.0, true)
+	draw_arc(o, r * 0.55, 0, TAU, 48, Color(1, 1, 1, 0.15), 1.0, true)
+	_label("N", o + Vector2(-6, -r + 20), 16, GOLD)
 
 func _draw() -> void:
 	var c := size / 2
@@ -230,7 +246,7 @@ func _draw() -> void:
 			_text("Score %d    Record %d" % [game.score, game.best], c.y + 30, 32)
 		else:
 			_text("Gauche : se déplacer   ·   Droite : viser", c.y - 30, 28)
-			_text("M4 et sniper, grenades, visée, saut, accroupi, course", c.y + 20, 28)
+			_text("M4 et sniper, grenades, visée, saut, accroupi ; pousser à fond pour courir", c.y + 20, 28)
 		_text("TOUCHE L'ÉCRAN POUR COMBATTRE", c.y + 150, 34, Color(0.6, 0.88, 1.0))
 		return
 	var player = game.player
@@ -248,26 +264,30 @@ func _draw() -> void:
 		var col := Color(1, 0.25, 0.2) if marker_head else Color.WHITE
 		for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 			draw_line(c + d * 10, c + d * 24, col, 4)
-	# Santé et mission
-	_panel(Rect2(20, 20, 330, 74))
-	_label("SANTÉ  %d" % ceili(player.health), Vector2(40, 48), 22)
+	# Santé en bas au centre
+	_panel(Rect2(c.x - 175, size.y - 78, 350, 56))
+	_label("%d" % ceili(player.health), Vector2(c.x - 155, size.y - 40), 26)
 	for i in 20:
 		var lit: bool = player.health > i * 5
-		draw_rect(Rect2(40 + i * 15, 60, 12, 18), (Color(0.4, 0.85, 0.45) if player.health > 35 else Color(0.95, 0.3, 0.22)) if lit else Color(1, 1, 1, 0.12))
+		draw_rect(Rect2(c.x - 90 + i * 12, size.y - 62, 9, 24), (Color(0.4, 0.85, 0.45) if player.health > 35 else Color(0.95, 0.3, 0.22)) if lit else Color(1, 1, 1, 0.12))
 	_panel(Rect2(c.x - 210, 16, 420, 52))
 	_text("VAGUE %d   |   SCORE %d   |   HOSTILES %d" % [game.wave, game.score, game.alive_count], 50, 22)
-	# Arme et munitions
-	_panel(Rect2(size.x - 370, 20, 280, 90))
-	_label(player.WEAPONS[player.weapon].name, Vector2(size.x - 350, 48), 20, GOLD)
-	_label("RECHARGE…" if player.reload_left > 0.0 else "%d / %d" % [player.ammo, player.reserve], Vector2(size.x - 350, 94), 38)
-	_label("GRENADES %d" % player.grenade_count, Vector2(size.x - 225, 48), 18)
+	# Carte de l'arme près du pouce droit
+	var card := Vector2(size.x - 285, size.y - 415)
+	_panel(Rect2(card, Vector2(170, 86)))
+	_label(player.WEAPONS[player.weapon].name, card + Vector2(16, 28), 18, GOLD)
+	_label("RECHARGE…" if player.reload_left > 0.0 else "%d / %d" % [player.ammo, player.reserve], card + Vector2(16, 68), 30 if player.reload_left <= 0.0 else 22)
 	# Commandes
 	_minimap()
-	var base := move_origin if move_id != -1 else Vector2(355, size.y - 120)
+	var base := move_origin if move_id != -1 else Vector2(170, size.y - 160)
 	var knob := base + (move_pos - move_origin).limit_length(RADIUS) if move_id != -1 else base
 	draw_circle(base, 80, Color(0.04, 0.06, 0.07, 0.35))
 	draw_arc(base, 80, 0, TAU, 48, Color(1, 1, 1, 0.45), 2.0, true)
 	draw_circle(knob, 36, Color(1, 1, 1, 0.45))
+	var f2 := fire2_center()
+	draw_circle(f2, 50, Color(0.82, 0.16, 0.1, 0.8 if firing() else 0.45))
+	draw_arc(f2, 50, 0, TAU, 48, Color(1, 1, 1, 0.7), 2.0, true)
+	_label("TIR", f2 + Vector2(-17, 8), 22)
 	var f := fire_center()
 	draw_circle(f, 82, Color(0.82, 0.16, 0.1, 0.85 if firing() else 0.6))
 	draw_arc(f, 82, 0, TAU, 64, Color.WHITE, 3.0, true)
@@ -275,7 +295,7 @@ func _draw() -> void:
 		draw_circle(f + Vector2(x, -20), 8, Color.WHITE)
 		draw_rect(Rect2(f + Vector2(x - 8, -20), Vector2(16, 30)), Color.WHITE)
 	draw_string(ThemeDB.fallback_font, f + Vector2(-82, 45), "TIR", HORIZONTAL_ALIGNMENT_CENTER, 164, 24)
-	var active := {"aim": player.aiming, "crouch": player.crouching, "sprint": player.sprinting}
+	var active := {"aim": player.aiming, "crouch": player.crouching}
 	for id in buttons():
 		_button(id, buttons()[id], active.get(id, false))
 	if message_time > 0.0:

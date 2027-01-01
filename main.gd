@@ -4,10 +4,11 @@ const PlayerScript := preload("res://player.gd")
 const EnemyScript := preload("res://enemy.gd")
 const HudScript := preload("res://hud.gd")
 const SfxScript := preload("res://sfx.gd")
-const HALF := 22.0
+const CityScene := preload("res://models/urban-war-block.glb")
+const HALF := 42.0
 const SPAWNS := [
-	Vector3(-19, 0, -19), Vector3(0, 0, -19), Vector3(19, 0, -19), Vector3(-19, 0, 0),
-	Vector3(19, 0, 0), Vector3(-19, 0, 19), Vector3(0, 0, 19), Vector3(19, 0, 19)]
+	Vector3(-36, 0, -3), Vector3(26, 0, 2), Vector3(0, 0, -36), Vector3(0, 0, 36),
+	Vector3(-20, 0, 2), Vector3(20, 0, -2), Vector3(0, 0, -23), Vector3(0, 0, 17)]
 
 var player
 var hud
@@ -38,68 +39,79 @@ func _ready() -> void:
 	_spawn_player()
 
 func _build_world() -> void:
+	_build_sky()
+	var city: Node3D = CityScene.instantiate()
+	add_child(city)
+	for node in city.find_children("*", "MeshInstance3D", true, false):
+		_add_city_collision(node)
+	# Sol plat (rue à y = 0) et limites invisibles de la zone de combat.
+	_solid(Vector3(200, 1, 200), Vector3(0, -0.5, 0), false)
+	for s in [-1, 1]:
+		_solid(Vector3(HALF * 2, 8, 1), Vector3(0, 4, s * HALF))
+		_solid(Vector3(1, 8, HALF * 2), Vector3(s * HALF, 4, 0))
+
+func _build_sky() -> void:
+	var noise := FastNoiseLite.new()
+	noise.frequency = 0.008
+	noise.fractal_octaves = 5
+	var ramp := Gradient.new()
+	ramp.offsets = PackedFloat32Array([0.45, 0.8])
+	ramp.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 1, 1, 0.8)])
+	var clouds := NoiseTexture2D.new()
+	clouds.width = 1024
+	clouds.height = 512
+	clouds.seamless = true
+	clouds.noise = noise
+	clouds.color_ramp = ramp
+
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.25, 0.42, 0.62)
-	sky_mat.sky_horizon_color = Color(0.72, 0.74, 0.74)
-	sky_mat.ground_horizon_color = Color(0.5, 0.44, 0.36)
+	sky_mat.sky_top_color = Color(0.22, 0.42, 0.72)
+	sky_mat.sky_horizon_color = Color(0.74, 0.76, 0.78)
+	sky_mat.ground_horizon_color = Color(0.6, 0.55, 0.47)
+	sky_mat.sky_cover = clouds
+	sky_mat.sun_angle_max = 12.0
+	sky_mat.sun_curve = 0.08
+
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = Sky.new()
 	env.sky.sky_material = sky_mat
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.68, 0.7, 0.76)
+	env.ambient_light_color = Color(0.68, 0.72, 0.8)
 	env.ambient_light_energy = 0.6
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.62, 0.65, 0.66)
-	env.fog_density = 0.012
-	env.fog_sky_affect = 0.2
+	env.fog_light_color = Color(0.68, 0.69, 0.68)
+	env.fog_density = 0.005
+	env.fog_sky_affect = 0.1
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
+
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-42, 35, 0)
-	sun.light_color = Color(1.0, 0.95, 0.86)
-	sun.light_energy = 1.1
-	sun.shadow_enabled = false
+	sun.rotation_degrees = Vector3(-30, 145, 0)
+	sun.light_color = Color(1.0, 0.93, 0.8)
+	sun.light_energy = 1.3
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 60.0
 	add_child(sun)
-	var wall := Util.noisy(Color(0.5, 0.43, 0.34))
-	var crate := Util.noisy(Color(0.46, 0.33, 0.17), 0.7)
-	var concrete := Util.noisy(Color(0.6, 0.58, 0.54), 0.35)
-	_solid(Vector3(HALF * 2, 1, HALF * 2), Vector3(0, -0.5, 0), Util.noisy(Color(0.43, 0.36, 0.25), 0.12, 0.6), false)
-	for s in [-1, 1]:
-		_solid(Vector3(HALF * 2, 4, 1), Vector3(0, 2, s * HALF), wall)
-		_solid(Vector3(1, 4, HALF * 2), Vector3(s * HALF, 2, 0), wall)
-		_solid(Vector3(7, 2.6, 0.8), Vector3(s * 8, 1.3, s * 7), concrete)
-		_solid(Vector3(0.8, 2.6, 7), Vector3(s * 9, 1.3, -s * 8), concrete)
-		_solid(Vector3(2, 2, 2), Vector3(s * 3.5, 1, -s * 2), crate)
-		_solid(Vector3(1.2, 1.2, 1.2), Vector3(s * 3.5, 0.6, -s * 3.9), crate)
-		_solid(Vector3(2, 2, 2), Vector3(s * 16, 1, s * 14), crate)
-		_sandbags(Vector3(0, 0, s * 11), true)
-		_sandbags(Vector3(s * 14, 0, 0), false)
-		for p in [Vector3(s * 12, 0, s * 15), Vector3(s * 13, 0, s * 15.4), Vector3(-s * 17, 0, s * 5)]:
-			_solid(Vector3(0.8, 1.2, 0.8), p + Vector3(0, 0.6, 0), null)
-			Util.cyl(self, 0.4, 1.2, p + Vector3(0, 0.6, 0), Color(0.22, 0.28, 0.18) if s > 0 else Color(0.42, 0.2, 0.12))
-		# Bâtiments en ruine hors de l'arène (décor).
-		for i in 6:
-			var h := 6.0 + (i * 7 % 5) * 1.6
-			Util.box(self, Vector3(6, h, 5), Vector3(-20 + i * 8, h / 2, s * 27), Color(0.36, 0.33, 0.3))
-			Util.box(self, Vector3(5, h, 6), Vector3(s * 27, h / 2, -20 + i * 8), Color(0.4, 0.35, 0.3))
 
-func _sandbags(center: Vector3, along_x: bool) -> void:
-	_solid(Vector3(4, 1.1, 0.8) if along_x else Vector3(0.8, 1.1, 4), center + Vector3(0, 0.55, 0), null)
-	for row in 3:
-		for i in 5 - row % 2:
-			var o := -1.6 + i * 0.8 + (row % 2) * 0.4
-			Util.capsule(self, 0.22, 0.86, center + Vector3(o if along_x else 0.0, 0.2 + row * 0.36, 0.0 if along_x else o),
-				Color(0.55, 0.47, 0.31).darkened((i + row) % 3 * 0.08), Vector3(0, 0, 90) if along_x else Vector3(90, 0, 0))
+func _add_city_collision(mesh: MeshInstance3D) -> void:
+	var label := String(mesh.name)
+	# Le sol a sa propre collision plate ; cratères et débris restent franchissables.
+	for prefix in ["Ground", "Shell_Crater", "Debris"]:
+		if label.begins_with(prefix):
+			return
+	mesh.create_trimesh_collision()
+	var box: AABB = mesh.global_transform * mesh.get_aabb()
+	if box.size.y > 0.7 and not label.begins_with("Street_Lamp") and not label.begins_with("Dead_Tree"):
+		obstacles.append(Rect2(box.position.x, box.position.z, box.size.x, box.size.z))
 
-func _solid(size: Vector3, pos: Vector3, mat: Material, on_map := true) -> void:
+func _solid(size: Vector3, pos: Vector3, on_map := true) -> void:
 	var body := StaticBody3D.new()
 	body.position = pos
 	body.collision_layer = 1
 	Util.collider(body, size, Vector3.ZERO)
-	if mat:
-		Util.box(body, size, Vector3.ZERO, Color.WHITE).mesh.material = mat
 	add_child(body)
 	if on_map:
 		obstacles.append(Rect2(pos.x - size.x / 2, pos.z - size.z / 2, size.x, size.z))
@@ -110,6 +122,9 @@ func _spawn_player() -> void:
 	player.position = Vector3(0, 0.1, 6)
 	actors.add_child(player)
 	player.camera.make_current()
+	# Évite le scintillement du sol au loin.
+	player.camera.near = 0.1
+	player.camera.far = 300.0
 	player.died.connect(_game_over)
 
 func start() -> void:
