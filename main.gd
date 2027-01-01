@@ -41,6 +41,8 @@ func _ready() -> void:
 func _build_world() -> void:
 	_build_sky()
 	var city: Node3D = CityScene.instantiate()
+	# Le modèle place la rue à 1,2 m de haut : on la ramène à y = 0.
+	city.position.y = -1.2
 	add_child(city)
 	for node in city.find_children("*", "MeshInstance3D", true, false):
 		_add_city_collision(node)

@@ -217,7 +217,7 @@ func _shoot() -> void:
 	cooldown = WEAPONS[weapon].delay
 	flash.visible = true
 	recoil = 0.07
-	game.sfx.play("shot", -6.0)
+	game.sfx.play("shot" if weapon == 0 else "sniper", -4.0)
 	var forward := -camera.global_transform.basis.z
 	# Le tir part à hauteur du joueur, pour ne rien toucher entre lui et la caméra.
 	var from := camera.global_position + forward * camera.global_position.distance_to(global_position + Vector3(0, eye, 0))
