@@ -2,3 +2,7 @@
 *.apk
 *.idsig
 *.keystore
+
+debug.keystore
+.godot/
+*.apk
